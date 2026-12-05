@@ -30,6 +30,7 @@ export const MasterCatalogDesk = ({ onRefreshStats }) => {
   const [editApproveTarget, setEditApproveTarget] = useState(null);
   const [editApproveForm, setEditApproveForm] = useState(null);
   const [approvingId, setApprovingId] = useState(null);
+  const [barcodeFeedback, setBarcodeFeedback] = useState(null);
   
   // Master Catalog State
   const [products, setProducts] = useState([]);
@@ -150,13 +151,15 @@ export const MasterCatalogDesk = ({ onRefreshStats }) => {
 
   const handleQuickApproveBarcode = async (item) => {
     setApprovingId(item.product_id);
+    setBarcodeFeedback(null);
     try {
       await adminApi.approveBarcodeProduct(item.product_id, {});
+      setBarcodeFeedback({ type: 'success', text: `Approved "${item.name}" (${item.barcode}) for global barcode fast-add.` });
       await fetchBarcodeRequests();
       fetchStats();
       if (onRefreshStats) onRefreshStats();
     } catch (err) {
-      alert('Failed to approve barcode: ' + err.message);
+      setBarcodeFeedback({ type: 'error', text: 'Failed to approve barcode: ' + err.message });
     } finally {
       setApprovingId(null);
     }
@@ -202,11 +205,12 @@ export const MasterCatalogDesk = ({ onRefreshStats }) => {
       });
       setEditApproveTarget(null);
       setEditApproveForm(null);
+      setBarcodeFeedback({ type: 'success', text: `Approved "${editApproveForm.name}" (${editApproveTarget.barcode}) for global barcode fast-add.` });
       await fetchBarcodeRequests();
       fetchStats();
       if (onRefreshStats) onRefreshStats();
     } catch (err) {
-      alert('Failed to approve: ' + err.message);
+      setBarcodeFeedback({ type: 'error', text: 'Failed to approve: ' + err.message });
     } finally {
       setApprovingId(null);
     }
@@ -806,6 +810,29 @@ export const MasterCatalogDesk = ({ onRefreshStats }) => {
       {/* TAB 1.5: BARCODE FAST-ADD APPROVAL QUEUE (Strict Admin Gate) */}
       {activeTab === 'barcode_requests' && (
         <div>
+          {barcodeFeedback && (
+            <div style={{
+              marginBottom: '14px',
+              padding: '10px 14px',
+              borderRadius: '8px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              background: barcodeFeedback.type === 'error' ? 'rgba(239, 68, 68, 0.12)' : 'rgba(16, 185, 129, 0.12)',
+              border: barcodeFeedback.type === 'error' ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid rgba(16, 185, 129, 0.3)',
+              color: barcodeFeedback.type === 'error' ? '#fca5a5' : '#6ee7b7',
+              fontSize: '0.84rem',
+            }}>
+              <span>{barcodeFeedback.text}</span>
+              <button
+                type="button"
+                onClick={() => setBarcodeFeedback(null)}
+                style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          )}
           <div style={{ display: 'flex', gap: '10px', marginBottom: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
             {['pending', 'approved', 'rejected', 'all'].map((st) => (
               <button
