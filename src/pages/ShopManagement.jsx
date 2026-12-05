@@ -7,18 +7,21 @@ import {
   Eye, 
   ShieldAlert, 
   RefreshCw,
-  Clock 
+  Clock,
+  Trash2,
+  Package
 } from 'lucide-react';
 import { adminApi } from '../api/admin.api';
 import { InspectShopModal } from '../components/InspectShopModal';
 import { BanShopModal } from '../components/BanShopModal';
 
-export const ShopManagement = ({ initialFilter = 'all', onRefreshStats }) => {
+export const ShopManagement = ({ initialFilter = 'all', onRefreshStats, onViewShopProducts }) => {
   const [shops, setShops] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState(initialFilter);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedIds, setSelectedIds] = useState([]);
   
   const [selectedShop, setSelectedShop] = useState(null);
   const [shopToBan, setShopToBan] = useState(null);
@@ -41,6 +44,7 @@ export const ShopManagement = ({ initialFilter = 'all', onRefreshStats }) => {
       });
       setShops(data.shops || []);
       setTotal(data.total || 0);
+      setSelectedIds([]);
     } catch (err) {
       console.error('Failed to load shops:', err);
     } finally {
@@ -63,6 +67,37 @@ export const ShopManagement = ({ initialFilter = 'all', onRefreshStats }) => {
     await adminApi.banShop(shopId, banData);
     await fetchShops();
     if (onRefreshStats) onRefreshStats();
+  };
+
+  const handleDeleteShop = async (shop) => {
+    if (!window.confirm(`Permanently delete shop "${shop.name}" and all its products? This cannot be undone.`)) {
+      return;
+    }
+    await adminApi.deleteShop(shop.id);
+    await fetchShops();
+    if (onRefreshStats) onRefreshStats();
+  };
+
+  const handleBulkDeleteShops = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Permanently delete ${selectedIds.length} selected shop(s) and all their products? This cannot be undone.`)) {
+      return;
+    }
+    await adminApi.batchDeleteShops(selectedIds);
+    await fetchShops();
+    if (onRefreshStats) onRefreshStats();
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.length === shops.length && shops.length > 0) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(shops.map((s) => s.id));
+    }
+  };
+
+  const toggleSelectOne = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
   return (
@@ -108,15 +143,22 @@ export const ShopManagement = ({ initialFilter = 'all', onRefreshStats }) => {
             </button>
           </div>
 
-          <form onSubmit={handleSearch} className="search-input-wrap">
-            <Search size={16} className="search-icon" />
-            <input
-              type="text"
-              placeholder="Search by shop name, city, phone..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </form>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            {selectedIds.length > 0 && (
+              <button className="btn btn-danger btn-sm" onClick={handleBulkDeleteShops}>
+                <Trash2 size={14} /> Delete Selected ({selectedIds.length})
+              </button>
+            )}
+            <form onSubmit={handleSearch} className="search-input-wrap">
+              <Search size={16} className="search-icon" />
+              <input
+                type="text"
+                placeholder="Search by shop name, city, phone..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </form>
+          </div>
         </div>
 
         {loading ? (
@@ -134,6 +176,13 @@ export const ShopManagement = ({ initialFilter = 'all', onRefreshStats }) => {
             <table className="admin-table">
               <thead>
                 <tr>
+                  <th style={{ width: '36px' }}>
+                    <input
+                      type="checkbox"
+                      checked={shops.length > 0 && selectedIds.length === shops.length}
+                      onChange={toggleSelectAll}
+                    />
+                  </th>
                   <th>Shop Details</th>
                   <th>Category / City</th>
                   <th>Status</th>
@@ -146,6 +195,13 @@ export const ShopManagement = ({ initialFilter = 'all', onRefreshStats }) => {
               <tbody>
                 {shops.map((s) => (
                   <tr key={s.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(s.id)}
+                        onChange={() => toggleSelectOne(s.id)}
+                      />
+                    </td>
                     <td>
                       <div style={{ fontWeight: '700', color: '#fff', fontSize: '0.95rem' }}>{s.name}</div>
                       <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>/{s.slug} • {s.phone || 'No phone'}</div>
@@ -186,6 +242,16 @@ export const ShopManagement = ({ initialFilter = 'all', onRefreshStats }) => {
                           <Eye size={14} /> Inspect
                         </button>
 
+                        {onViewShopProducts && (
+                          <button
+                            className="btn btn-outline btn-sm"
+                            onClick={() => onViewShopProducts(s)}
+                            title="View & Manage Shop Products"
+                          >
+                            <Package size={14} /> Products
+                          </button>
+                        )}
+
                         {s.status !== 'active' && s.status !== 'banned' && (
                           <button 
                             className="btn btn-success btn-sm"
@@ -205,6 +271,14 @@ export const ShopManagement = ({ initialFilter = 'all', onRefreshStats }) => {
                             <AlertOctagon size={14} /> Ban
                           </button>
                         )}
+
+                        <button
+                          className="btn btn-danger btn-sm"
+                          onClick={() => handleDeleteShop(s)}
+                          title="Permanently Delete Shop"
+                        >
+                          <Trash2 size={14} /> Delete
+                        </button>
                       </div>
                     </td>
                   </tr>

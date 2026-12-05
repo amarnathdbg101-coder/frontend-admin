@@ -8,6 +8,7 @@ import {
   FolderTree, 
   Users, 
   PackageCheck,
+  ShoppingBag,
   LogOut,
   X
 } from 'lucide-react';
@@ -23,6 +24,13 @@ export const AdminSidebar = ({ activeTab, setActiveTab, stats, mobileOpen, onClo
       label: 'Shop Approvals', 
       icon: Store, 
       badge: (stats?.pending_shops || 0) + (stats?.flagged_shops || 0) 
+    },
+    {
+      id: 'products',
+      label: 'All Store Products',
+      icon: ShoppingBag,
+      badge: stats?.total_products || 0,
+      badgeColor: 'neutral'
     },
     { 
       id: 'catalog', 

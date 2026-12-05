@@ -34,12 +34,19 @@ const client = axios.create({
   timeout: 15000,
 });
 
-// Request Interceptor: Attach JWT Token automatically
+// Request Interceptor: Attach JWT Token & device timezone headers automatically
 client.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('shopsilo_admin_token') || localStorage.getItem('shopme_admin_token');
     if (token) {
       config.headers['Authorization'] = `Bearer ${token}`;
+    }
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz) config.headers['X-Timezone'] = tz;
+      config.headers['X-Timezone-Offset'] = String(-new Date().getTimezoneOffset());
+    } catch {
+      // Ignore if Intl is unavailable
     }
     return config;
   },

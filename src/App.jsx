@@ -4,6 +4,7 @@ import { LoginScreen } from './pages/LoginScreen';
 import { AdminSidebar } from './components/AdminSidebar';
 import { DashboardOverview } from './pages/DashboardOverview';
 import { ShopManagement } from './pages/ShopManagement';
+import { StoreProductsManagement } from './pages/StoreProductsManagement';
 import { CategoryManagement } from './pages/CategoryManagement';
 import { UserManagement } from './pages/UserManagement';
 import { MasterCatalogDesk } from './pages/MasterCatalogDesk';
@@ -22,6 +23,7 @@ export const AppContent = () => {
   // Filter pass-throughs when navigating from dashboard
   const [shopFilter, setShopFilter] = useState('all');
   const [reportFilter, setReportFilter] = useState('pending');
+  const [productShopFilter, setProductShopFilter] = useState(null);
 
   const fetchStats = async () => {
     try {
@@ -70,6 +72,7 @@ export const AppContent = () => {
     switch (activeTab) {
       case 'dashboard': return 'Command Center Overview';
       case 'shops': return 'Shop Approvals & Moderation';
+      case 'products': return 'All Store Products (Full Admin Control)';
       case 'catalog': return 'Universal Master Catalog & SKU Seeding Desk';
       case 'categories': return 'Product Categories Management';
       case 'users': return 'Registered Users & Merchants';
@@ -137,7 +140,22 @@ export const AppContent = () => {
           )}
 
           {activeTab === 'shops' && (
-            <ShopManagement initialFilter={shopFilter} onRefreshStats={fetchStats} />
+            <ShopManagement
+              initialFilter={shopFilter}
+              onRefreshStats={fetchStats}
+              onViewShopProducts={(shop) => {
+                setProductShopFilter(shop);
+                setActiveTab('products');
+              }}
+            />
+          )}
+
+          {activeTab === 'products' && (
+            <StoreProductsManagement
+              shopFilter={productShopFilter}
+              onClearShopFilter={() => setProductShopFilter(null)}
+              onRefreshStats={fetchStats}
+            />
           )}
 
           {activeTab === 'catalog' && (

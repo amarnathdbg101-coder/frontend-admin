@@ -13,14 +13,23 @@ import {
   Archive,
   Barcode,
   Layers,
-  Sparkles,
   X
 } from 'lucide-react';
 import { adminApi } from '../api/admin.api';
 import { MasterProductModal } from '../components/MasterProductModal';
 
 export const MasterCatalogDesk = ({ onRefreshStats }) => {
-  const [activeTab, setActiveTab] = useState('catalog'); // 'catalog' | 'soft_deleted'
+  const [activeTab, setActiveTab] = useState('catalog'); // 'catalog' | 'barcode_requests' | 'soft_deleted'
+
+  // Barcode Approvals Queue State
+  const [barcodeItems, setBarcodeItems] = useState([]);
+  const [barcodeTotal, setBarcodeTotal] = useState(0);
+  const [barcodeLoading, setBarcodeLoading] = useState(false);
+  const [barcodeStatusFilter, setBarcodeStatusFilter] = useState('pending');
+  const [barcodeSearch, setBarcodeSearch] = useState('');
+  const [editApproveTarget, setEditApproveTarget] = useState(null);
+  const [editApproveForm, setEditApproveForm] = useState(null);
+  const [approvingId, setApprovingId] = useState(null);
   
   // Master Catalog State
   const [products, setProducts] = useState([]);
@@ -107,17 +116,126 @@ export const MasterCatalogDesk = ({ onRefreshStats }) => {
     }
   };
 
+  const fetchBarcodeRequests = async () => {
+    try {
+      setBarcodeLoading(true);
+      const res = await adminApi.getBarcodeSubmissions({
+        status: barcodeStatusFilter,
+        q: barcodeSearch.trim(),
+        limit: 50,
+      });
+      setBarcodeItems(res.items || []);
+      setBarcodeTotal(res.total || 0);
+    } catch (err) {
+      console.error('Failed to load barcode submissions:', err);
+    } finally {
+      setBarcodeLoading(false);
+    }
+  };
+
   useEffect(() => {
     fetchStats();
+    fetchBarcodeRequests();
   }, []);
 
   useEffect(() => {
     if (activeTab === 'catalog') {
       fetchMasterProducts();
+    } else if (activeTab === 'barcode_requests') {
+      fetchBarcodeRequests();
     } else {
       fetchSoftDeleted();
     }
-  }, [activeTab, page, search, selectedCategory, selectedBrand, verifiedFilter]);
+  }, [activeTab, page, search, selectedCategory, selectedBrand, verifiedFilter, barcodeStatusFilter]);
+
+  const handleQuickApproveBarcode = async (item) => {
+    setApprovingId(item.product_id);
+    try {
+      await adminApi.approveBarcodeProduct(item.product_id, {});
+      await fetchBarcodeRequests();
+      fetchStats();
+      if (onRefreshStats) onRefreshStats();
+    } catch (err) {
+      alert('Failed to approve barcode: ' + err.message);
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  const openEditApproveModal = (item) => {
+    setEditApproveTarget(item);
+    setEditApproveForm({
+      name: item.name || '',
+      brand: item.brand || '',
+      category: item.category || '',
+      description: item.description || '',
+      unit: item.unit || 'piece',
+      hsn_code: item.hsn_code || '',
+      gst_rate: item.gst_rate ?? 0,
+      attributesJson: JSON.stringify(item.attributes || {}, null, 2),
+      images: Array.isArray(item.images) ? item.images : [],
+    });
+  };
+
+  const handleConfirmEditApprove = async (e) => {
+    e.preventDefault();
+    if (!editApproveTarget || !editApproveForm) return;
+    let parsedAttrs = {};
+    try {
+      parsedAttrs = editApproveForm.attributesJson.trim() ? JSON.parse(editApproveForm.attributesJson) : {};
+    } catch {
+      alert('Custom attributes must be valid JSON.');
+      return;
+    }
+    setApprovingId(editApproveTarget.product_id);
+    try {
+      await adminApi.approveBarcodeProduct(editApproveTarget.product_id, {
+        name: editApproveForm.name,
+        brand: editApproveForm.brand,
+        category: editApproveForm.category,
+        description: editApproveForm.description,
+        unit: editApproveForm.unit,
+        hsn_code: editApproveForm.hsn_code,
+        gst_rate: Number(editApproveForm.gst_rate) || 0,
+        images: editApproveForm.images,
+        attributes: parsedAttrs,
+      });
+      setEditApproveTarget(null);
+      setEditApproveForm(null);
+      await fetchBarcodeRequests();
+      fetchStats();
+      if (onRefreshStats) onRefreshStats();
+    } catch (err) {
+      alert('Failed to approve: ' + err.message);
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  const handleRejectBarcode = async (item) => {
+    if (!window.confirm(`Reject barcode "${item.barcode}" (${item.name})? Other shops will NOT be able to auto-fill from this barcode.`)) {
+      return;
+    }
+    setApprovingId(item.product_id);
+    try {
+      await adminApi.rejectBarcodeProduct(item.product_id);
+      await fetchBarcodeRequests();
+    } catch (err) {
+      alert('Failed to reject: ' + err.message);
+    } finally {
+      setApprovingId(null);
+    }
+  };
+
+  const handleToggleMasterBarcode = async (p) => {
+    const next = !(p.is_barcode_approved ?? true);
+    try {
+      await adminApi.toggleMasterBarcodeApproval(p.id, next);
+      fetchMasterProducts();
+    } catch (err) {
+      alert('Failed to toggle barcode approval: ' + err.message);
+    }
+  };
 
   // Handle Save (Edit existing master product)
   const handleSaveProduct = async (payload, existingId) => {
@@ -309,6 +427,15 @@ export const MasterCatalogDesk = ({ onRefreshStats }) => {
           >
             <Package size={15} />
             <span>Master Catalog & SKU Database ({totalProducts})</span>
+          </button>
+
+          <button
+            className={`btn btn-sm ${activeTab === 'barcode_requests' ? 'btn-primary' : 'btn-outline'}`}
+            onClick={() => { setActiveTab('barcode_requests'); fetchBarcodeRequests(); }}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+          >
+            <Barcode size={15} />
+            <span>Barcode Approvals ({barcodeTotal})</span>
           </button>
 
           <button
@@ -607,6 +734,14 @@ export const MasterCatalogDesk = ({ onRefreshStats }) => {
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: '6px' }}>
                           <button
+                            className={`btn btn-sm ${(p.is_barcode_approved ?? true) ? 'btn-outline' : 'btn-primary'}`}
+                            style={{ padding: '5px 9px', fontSize: '0.75rem' }}
+                            onClick={() => handleToggleMasterBarcode(p)}
+                            title={(p.is_barcode_approved ?? true) ? 'Disable Barcode Fast-Add' : 'Enable Barcode Fast-Add'}
+                          >
+                            {(p.is_barcode_approved ?? true) ? 'Disable Scan' : 'Enable Scan'}
+                          </button>
+                          <button
                             className="btn btn-outline btn-sm"
                             style={{ padding: '5px 9px', fontSize: '0.78rem' }}
                             onClick={() => { setEditingProduct(p); setProductModalOpen(true); }}
@@ -665,6 +800,297 @@ export const MasterCatalogDesk = ({ onRefreshStats }) => {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB 1.5: BARCODE FAST-ADD APPROVAL QUEUE (Strict Admin Gate) */}
+      {activeTab === 'barcode_requests' && (
+        <div>
+          <div style={{ display: 'flex', gap: '10px', marginBottom: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
+            {['pending', 'approved', 'rejected', 'all'].map((st) => (
+              <button
+                key={st}
+                className={`btn btn-sm ${barcodeStatusFilter === st ? 'btn-primary' : 'btn-outline'}`}
+                onClick={() => setBarcodeStatusFilter(st)}
+                style={{ textTransform: 'capitalize' }}
+              >
+                {st}
+              </button>
+            ))}
+            <form
+              onSubmit={(e) => { e.preventDefault(); fetchBarcodeRequests(); }}
+              style={{ display: 'flex', gap: '8px', marginLeft: 'auto' }}
+            >
+              <input
+                type="text"
+                className="form-control"
+                placeholder="Search barcode, product, or shop..."
+                value={barcodeSearch}
+                onChange={(e) => setBarcodeSearch(e.target.value)}
+                style={{ minWidth: '240px' }}
+              />
+              <button type="submit" className="btn btn-outline btn-sm">
+                <Search size={14} />
+              </button>
+            </form>
+          </div>
+
+          <div className="data-table-container">
+            {barcodeLoading ? (
+              <div style={{ padding: '40px', textAlign: 'center', color: '#94a3b8' }}>Loading barcode submissions...</div>
+            ) : barcodeItems.length === 0 ? (
+              <div style={{ padding: '40px', textAlign: 'center', color: '#94a3b8' }}>No barcode submissions in "{barcodeStatusFilter}" queue.</div>
+            ) : (
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Product &amp; Images</th>
+                    <th>Barcode</th>
+                    <th>Shop / Contributor</th>
+                    <th>Attributes</th>
+                    <th>Status</th>
+                    <th style={{ textAlign: 'right' }}>Admin Decision</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {barcodeItems.map((item) => (
+                    <tr key={item.product_id}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          {item.images && item.images.length > 0 ? (
+                            <img
+                              src={item.images[0]}
+                              alt={item.name}
+                              style={{ width: '40px', height: '40px', borderRadius: '6px', objectFit: 'cover', border: '1px solid #1e293b' }}
+                            />
+                          ) : (
+                            <div style={{ width: '40px', height: '40px', borderRadius: '6px', background: '#1e293b', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                              <Package size={16} color="#64748b" />
+                            </div>
+                          )}
+                          <div>
+                            <div style={{ fontWeight: 600, color: '#f8fafc' }}>{item.name}</div>
+                            <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                              {item.brand || 'No brand'} • {item.category} • {item.unit}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <code style={{ background: '#1e293b', padding: '3px 7px', borderRadius: '4px', fontSize: '0.8rem', color: '#93c5fd' }}>
+                          {item.barcode}
+                        </code>
+                      </td>
+                      <td style={{ fontSize: '0.82rem', color: '#cbd5e1' }}>{item.shop_name}</td>
+                      <td style={{ fontSize: '0.75rem', color: '#94a3b8', maxWidth: '200px' }}>
+                        {item.attributes && Object.keys(item.attributes).length > 0
+                          ? Object.entries(item.attributes).slice(0, 4).map(([k, v]) => `${k}: ${v}`).join(' • ')
+                          : 'None'}
+                      </td>
+                      <td>
+                        <span style={{
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          fontSize: '0.72rem',
+                          fontWeight: 600,
+                          textTransform: 'uppercase',
+                          background: item.barcode_approval_status === 'approved'
+                            ? 'rgba(16, 185, 129, 0.15)'
+                            : item.barcode_approval_status === 'rejected'
+                            ? 'rgba(239, 68, 68, 0.15)'
+                            : 'rgba(245, 158, 11, 0.15)',
+                          color: item.barcode_approval_status === 'approved'
+                            ? '#34d399'
+                            : item.barcode_approval_status === 'rejected'
+                            ? '#f87171'
+                            : '#fbbf24',
+                        }}>
+                          {item.barcode_approval_status === 'none' ? 'pending' : item.barcode_approval_status}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: '6px' }}>
+                          <button
+                            className="btn btn-primary btn-sm"
+                            disabled={approvingId === item.product_id}
+                            onClick={() => handleQuickApproveBarcode(item)}
+                            style={{ padding: '5px 10px', fontSize: '0.75rem' }}
+                          >
+                            Approve
+                          </button>
+                          <button
+                            className="btn btn-outline btn-sm"
+                            disabled={approvingId === item.product_id}
+                            onClick={() => openEditApproveModal(item)}
+                            style={{ padding: '5px 10px', fontSize: '0.75rem' }}
+                          >
+                            Edit &amp; Approve
+                          </button>
+                          <button
+                            className="btn btn-danger btn-sm"
+                            disabled={approvingId === item.product_id}
+                            onClick={() => handleRejectBarcode(item)}
+                            style={{ padding: '5px 10px', fontSize: '0.75rem' }}
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Edit Before Approve Modal */}
+      {editApproveTarget && editApproveForm && (
+        <div className="modal-overlay" onClick={() => setEditApproveTarget(null)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '580px' }}>
+            <div className="modal-header">
+              <div>
+                <h3 style={{ margin: 0 }}>Edit &amp; Approve Barcode ({editApproveTarget.barcode})</h3>
+                <p style={{ margin: '2px 0 0 0', fontSize: '0.78rem', color: '#94a3b8' }}>
+                  Prices remain strictly blank for other shop owners.
+                </p>
+              </div>
+              <button className="btn-logout" onClick={() => setEditApproveTarget(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmEditApprove}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div>
+                  <label style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Product Name</label>
+                  <input
+                    className="form-control"
+                    required
+                    value={editApproveForm.name}
+                    onChange={(e) => setEditApproveForm((f) => ({ ...f, name: e.target.value }))}
+                  />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div>
+                    <label style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Brand</label>
+                    <input
+                      className="form-control"
+                      value={editApproveForm.brand}
+                      onChange={(e) => setEditApproveForm((f) => ({ ...f, brand: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Category</label>
+                    <input
+                      className="form-control"
+                      value={editApproveForm.category}
+                      onChange={(e) => setEditApproveForm((f) => ({ ...f, category: e.target.value }))}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
+                  <div>
+                    <label style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Unit</label>
+                    <input
+                      className="form-control"
+                      value={editApproveForm.unit}
+                      onChange={(e) => setEditApproveForm((f) => ({ ...f, unit: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.78rem', color: '#94a3b8' }}>HSN Code</label>
+                    <input
+                      className="form-control"
+                      value={editApproveForm.hsn_code}
+                      onChange={(e) => setEditApproveForm((f) => ({ ...f, hsn_code: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.78rem', color: '#94a3b8' }}>GST %</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      className="form-control"
+                      value={editApproveForm.gst_rate}
+                      onChange={(e) => setEditApproveForm((f) => ({ ...f, gst_rate: e.target.value }))}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Description</label>
+                  <textarea
+                    rows={2}
+                    className="form-control"
+                    value={editApproveForm.description}
+                    onChange={(e) => setEditApproveForm((f) => ({ ...f, description: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Custom Attributes (JSON)</label>
+                  <textarea
+                    rows={4}
+                    className="form-control"
+                    style={{ fontFamily: 'monospace', fontSize: '0.78rem' }}
+                    value={editApproveForm.attributesJson}
+                    onChange={(e) => setEditApproveForm((f) => ({ ...f, attributesJson: e.target.value }))}
+                  />
+                </div>
+                {Array.isArray(editApproveForm.images) && editApproveForm.images.length > 0 && (
+                  <div>
+                    <label style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block', marginBottom: '6px' }}>
+                      Product Images ({editApproveForm.images.length})
+                    </label>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {editApproveForm.images.map((imgUrl, idx) => (
+                        <div key={idx} style={{ position: 'relative', width: '56px', height: '56px' }}>
+                          <img
+                            src={imgUrl}
+                            alt={`Product ${idx + 1}`}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '6px', border: '1px solid #1e293b' }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setEditApproveForm((f) => ({
+                              ...f,
+                              images: f.images.filter((_, i) => i !== idx),
+                            }))}
+                            title="Remove image"
+                            style={{
+                              position: 'absolute',
+                              top: '-5px',
+                              right: '-5px',
+                              width: '18px',
+                              height: '18px',
+                              borderRadius: '50%',
+                              border: 'none',
+                              background: '#dc2626',
+                              color: '#fff',
+                              fontSize: '11px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-outline" onClick={() => setEditApproveTarget(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={approvingId === editApproveTarget.product_id}>
+                  {approvingId === editApproveTarget.product_id ? 'Approving...' : 'Save & Approve Barcode'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

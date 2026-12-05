@@ -39,6 +39,32 @@ export const adminApi = {
     return unwrap(res);
   },
 
+  deleteShop: async (shopId) => {
+    const res = await client.delete(`/admin/shops/${shopId}`);
+    return unwrap(res);
+  },
+
+  batchDeleteShops: async (ids) => {
+    const res = await client.post('/admin/shops/batch', { ids });
+    return unwrap(res);
+  },
+
+  // All Store Products (Full Admin Read/Write/Delete)
+  getAllStoreProducts: async (params = {}) => {
+    const res = await client.get('/admin/products', { params });
+    return unwrap(res);
+  },
+
+  updateStoreProduct: async (productId, payload) => {
+    const res = await client.put(`/admin/products/${productId}`, payload);
+    return unwrap(res);
+  },
+
+  toggleStoreProductStatus: async (productId, isActive) => {
+    const res = await client.patch(`/admin/products/${productId}/status`, { is_active: isActive });
+    return unwrap(res);
+  },
+
   // Reports & Grievance Desk
   getReports: async (params = {}) => {
     const res = await client.get('/admin/reports', { params });
@@ -143,6 +169,27 @@ export const adminApi = {
 
   getMasterCatalogStats: async () => {
     const res = await client.get('/admin/catalog/stats');
+    return unwrap(res);
+  },
+
+  // Barcode Fast-Add Approval Queue (Admin Only)
+  getBarcodeSubmissions: async (params = {}) => {
+    const res = await client.get('/admin/catalog/barcode-requests', { params });
+    return unwrap(res);
+  },
+
+  approveBarcodeProduct: async (productId, editPayload = {}) => {
+    const res = await client.post(`/admin/catalog/barcode-requests/${productId}/approve`, editPayload);
+    return unwrap(res);
+  },
+
+  rejectBarcodeProduct: async (productId) => {
+    const res = await client.post(`/admin/catalog/barcode-requests/${productId}/reject`);
+    return unwrap(res);
+  },
+
+  toggleMasterBarcodeApproval: async (masterId, approved) => {
+    const res = await client.patch(`/admin/catalog/products/${masterId}/barcode-approval`, { approved });
     return unwrap(res);
   },
 
